@@ -1,4 +1,6 @@
 .idea
 /vendor/
 rector.php
+composer.lock
+test.gif
 

@@ -21,3 +21,22 @@
 
 - codeSet - (не используется), видимо, должно влиять на `allowed_symbols`
 
+```php
+use AJUR\Template\KCaptcha;
+
+require_once __DIR__ . '/vendor/autoload.php';
+
+$captcha = new KCaptcha([
+    'width' => 120,
+    'height' => 60,
+    'fluctuation_amplitude' => 4,
+    'no_spaces' => false,
+    'show_credits' => false,
+    'length' => mt_rand(4, 6),
+    'use_distortion'    => true,
+    'white_noise_density' => 1 / 8,
+    'black_noise_density' => 1 / 30,
+]);
+
+$captcha->display('gif', 'test.gif');
+```

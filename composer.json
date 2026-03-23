@@ -25,12 +25,7 @@
         }
     },
     "require": {
-        "php": "^7.4 | 8.*",
+        "php": "^8.2",
         "ext-gd": "*"
-    },
-    "require-dev": {
-        "rector/rector": "^0.19.8",
-        "phpunit/phpunit": "^4.0"
     }
-
 }

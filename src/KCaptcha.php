@@ -59,16 +59,16 @@ class KCaptcha implements KCaptchaInterface
     /**
      * White noise density (0 - no)
      *
-     * @var float|int
+     * @var float
      */
-    private $white_noise_density = 1 / 6;
+    private float $white_noise_density = 1 / 6;
 
     /**
      * Black noise density (0 - no)
      *
-     * @var float|int
+     * @var float
      */
-    private $black_noise_density = 1 / 30;
+    private float $black_noise_density = 1 / 30;
 
     /**
      * increase safety by prevention of spaces between symbols
@@ -97,24 +97,24 @@ class KCaptcha implements KCaptchaInterface
     /**
      * @var array
      */
-    private $foreground_color;
+    private array $foreground_color;
 
     /**
      * @var array
      */
-    private $background_color;
+    private array $background_color;
 
     /**
      * JPEG quality of CAPTCHA image (bigger is better quality, but larger file size)
      *
      * @var int
      */
-    private $jpeg_quality = 90;
+    private int $jpeg_quality = 90;
 
     /**
      * @var int (-1 default, 0..9)
      */
-    private $png_quality = -1;
+    private int $png_quality = -1;
 
     /**
      * generates key string and image
@@ -131,7 +131,7 @@ class KCaptcha implements KCaptchaInterface
     /**
      * @var string
      */
-    private $imageType = 'jpeg';
+    private string $imageType = 'jpeg';
 
     /**
      * FONTS
@@ -231,7 +231,7 @@ class KCaptcha implements KCaptchaInterface
                 for ($i = 0; $i < $this->length; $i++) {
                     $this->keystring .= $this->allowed_symbols[ \mt_rand(0, strlen($this->allowed_symbols) - 1) ];
                 }
-                if (!\preg_match('/cp|cb|ck|c6|c9|rn|rm|mm|co|do|cl|db|qp|qb|dp|ww/', $this->keystring)) {
+                if (!\preg_match($this->key_string_forbidden_symbols, $this->keystring)) {
                     break;
                 }
             }
@@ -299,7 +299,14 @@ class KCaptcha implements KCaptchaInterface
                     $shift = 1;
                 }
                 // копируем букву из ресурса шрифта на изображение
-                \imagecopy($image_with_text_and_noise, $font, $x - $shift, $y, $m['start'], 1, $m['end'] - $m['start'], $fontfile_height);
+                \imagecopy(
+                    $image_with_text_and_noise,
+                    $font,
+                    (int)($x - $shift), (int)$y,
+                    (int)$m['start'], 1,
+                    (int)($m['end'] - $m['start']),
+                    $fontfile_height
+                );
                 $x += $m['end'] - $m['start'] - $shift;
             }
         } while ($x >= $this->width - 10); // while not fit in canvas
@@ -377,10 +384,10 @@ class KCaptcha implements KCaptchaInterface
                     if ($sx < 0 || $sy < 0 || $sx >= $this->width - 1 || $sy >= $this->height - 1) {
                         continue;
                     } else {
-                        $color = \imagecolorat($image_with_text_and_noise, $sx, $sy) & 0xFF;
-                        $color_x = \imagecolorat($image_with_text_and_noise, $sx + 1, $sy) & 0xFF;
-                        $color_y = \imagecolorat($image_with_text_and_noise, $sx, $sy + 1) & 0xFF;
-                        $color_xy = \imagecolorat($image_with_text_and_noise, $sx + 1, $sy + 1) & 0xFF;
+                        $color = \imagecolorat($image_with_text_and_noise, (int)$sx, (int)$sy) & 0xFF;
+                        $color_x = \imagecolorat($image_with_text_and_noise, (int)$sx + 1, (int)$sy) & 0xFF;
+                        $color_y = \imagecolorat($image_with_text_and_noise, (int)$sx, (int)$sy + 1) & 0xFF;
+                        $color_xy = \imagecolorat($image_with_text_and_noise, (int)$sx + 1, (int)$sy + 1) & 0xFF;
                     }
 
                     if ($color == 255 && $color_x == 255 && $color_y == 255 && $color_xy == 255) {
@@ -414,7 +421,11 @@ class KCaptcha implements KCaptchaInterface
                         }
                     }
 
-                    \imagesetpixel($image, $x, $y, \imagecolorallocate($image, $newred, $newgreen, $newblue));
+                    \imagesetpixel(
+                        $image,
+                        (int)$x, (int)$y,
+                        \imagecolorallocate($image, (int)$newred, (int)$newgreen, (int)$newblue)
+                    );
                 }
             }
         } else {
@@ -512,7 +523,7 @@ class KCaptcha implements KCaptchaInterface
      *
      * @return void
      */
-    private function loadFonts()
+    private function loadFonts(): void
     {
         $available_font_files = \glob(__DIR__ . '/' . $this->fontsdir . '/*.png');
 
@@ -559,4 +570,4 @@ class KCaptcha implements KCaptchaInterface
     }
 }
 
-# -eof-
+# -eof- #
