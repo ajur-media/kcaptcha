@@ -148,6 +148,12 @@ class KCaptcha implements KCaptchaInterface
     private array $fonts = [];
 
     /**
+     * Кэш загруженных шрифтов в пределах одного запроса (или процесса для long-running worker)
+     * @var array
+     */
+    private static array $font_cache = [];
+
+    /**
      * Количество загруженных шрифтов
      *
      * @var int
@@ -219,7 +225,7 @@ class KCaptcha implements KCaptchaInterface
         $this->timing['init'] = \number_format(microtime(true) - $this->timing['current'], 5);
         $this->timing['current'] = \microtime(true);
 
-        $this->loadFonts();
+        $this->loadRandomFont();
 
         $this->timing['loadfonts'] = \number_format(microtime(true) - $this->timing['current'], 5);
         $this->timing['current'] = \microtime(true);
@@ -236,18 +242,15 @@ class KCaptcha implements KCaptchaInterface
                 }
             }
 
-            $current_font_id = \mt_rand(0, $this->fonts_count - 1);
-            $current_font = $this->fonts[ $current_font_id ];
+            $current_font = $this->fonts[0];
             $font_metrics = $current_font['metrics'];
             $fontfile_height = $current_font['height'];
             $font = $current_font['resource'];
 
             $image_with_text_and_noise = \imagecreatetruecolor($this->width, $this->height);
             \imagealphablending($image_with_text_and_noise, true);
-            $white = \imagecolorallocate($image_with_text_and_noise, 255, 255, 255);
-            $black = \imagecolorallocate($image_with_text_and_noise, 0, 0, 0);
 
-            \imagefilledrectangle($image_with_text_and_noise, 0, 0, $this->width - 1, $this->height - 1, $white);
+            \imagefilledrectangle($image_with_text_and_noise, 0, 0, $this->width - 1, $this->height - 1, 0xFFFFFF);
 
             // draw text
             $x = 1;
@@ -259,16 +262,18 @@ class KCaptcha implements KCaptchaInterface
             for ($i = 0; $i < $this->length; $i++) {
                 $m = $font_metrics[$this->keystring[$i]]; // метрики нужной буквы шрифта
 
-                $y = (($i % 2) * $this->fluctuation_amplitude - $this->fluctuation_amplitude / 2) * $odd
-                    + \mt_rand(-\number_format($this->fluctuation_amplitude / 3), \number_format($this->fluctuation_amplitude / 3))
-                    + ($this->height - $fontfile_height) / 2;
+                $jitter = (int) \round($this->fluctuation_amplitude / 3);
+                $y = (int) ((($i % 2) * $this->fluctuation_amplitude - $this->fluctuation_amplitude / 2) * $odd
+                    + \mt_rand(-$jitter, $jitter)
+                    + ($this->height - $fontfile_height) / 2);
 
                 if ($this->no_spaces) {
                     $shift = 0;
                     if ($i > 0) {
                         $shift = 10000;
                         for ($sy = 3; $sy < $fontfile_height - 10; $sy += 1) {
-                            for ($sx = $m['start'] - 1; $sx < $m['end']; $sx += 1) {
+                            $sx_start = \max(0, $m['start'] - 1);
+                            for ($sx = $sx_start; $sx < $m['end']; $sx += 1) {
                                 $rgb = \imagecolorat($font, $sx, $sy);
                                 $opacity = $rgb >> 24;
                                 if ($opacity < 127) {
@@ -315,9 +320,9 @@ class KCaptcha implements KCaptchaInterface
         $this->timing['current'] = \microtime(true);
 
         if ($this->white_noise_density > 0) {
-            $white = \imagecolorallocate($font, 255, 255, 255);
-            for ($i = 0; $i < (($this->height - 30) * $x) * $this->white_noise_density; $i++) {
-                \imagesetpixel($image_with_text_and_noise, \mt_rand(0, $x - 1), \mt_rand(10, $this->height - 15), $white);
+            $noise_count = (int) ((($this->height - 30) * $x) * $this->white_noise_density);
+            for ($i = 0; $i < $noise_count; $i++) {
+                \imagesetpixel($image_with_text_and_noise, \mt_rand(0, $x - 1), \mt_rand(10, $this->height - 15), 0xFFFFFF);
             }
         }
 
@@ -325,9 +330,9 @@ class KCaptcha implements KCaptchaInterface
         $this->timing['current'] = \microtime(true);
 
         if ($this->black_noise_density > 0) {
-            $black = \imagecolorallocate($font, 0, 0, 0);
-            for ($i = 0; $i < (($this->height - 30) * $x) * $this->black_noise_density; $i++) {
-                \imagesetpixel($image_with_text_and_noise, \mt_rand(0, $x - 1), \mt_rand(10, $this->height - 15), $black);
+            $noise_count = (int) ((($this->height - 30) * $x) * $this->black_noise_density);
+            for ($i = 0; $i < $noise_count; $i++) {
+                \imagesetpixel($image_with_text_and_noise, \mt_rand(0, $x - 1), \mt_rand(10, $this->height - 15), 0x000000);
             }
         }
         $this->timing['black_noise'] = \number_format(\microtime(true) - $this->timing['current'], 5);
@@ -348,8 +353,9 @@ class KCaptcha implements KCaptchaInterface
         // credits. To remove, see configuration file
         if ($this->show_credits) {
             \imagefilledrectangle($image, 0, $this->height, $this->width - 1, $this->height + 12, $foreground);
-            $credits = empty($this->credits) ? $_SERVER['HTTP_HOST'] : $this->credits;
-            \imagestring($image, 2, $this->width / 2 - \imagefontwidth(2) * \strlen($credits) / 2, $this->height - 2, $credits, $background);
+            $credits = empty($this->credits) ? ($_SERVER['HTTP_HOST'] ?? 'captcha') : $this->credits;
+            $credits_x = (int) \round($this->width / 2 - \imagefontwidth(2) * \strlen($credits) / 2);
+            \imagestring($image, 2, $credits_x, $this->height - 2, $credits, $background);
         }
 
         $this->timing['credits'] = \number_format(\microtime(true) - $this->timing['current'], 5);
@@ -376,55 +382,93 @@ class KCaptcha implements KCaptchaInterface
             $amplitude_rand9 = \mt_rand(330, 420) / 110;
             $ampliture_rand10 = \mt_rand(330, 450) / 100;
 
-            for ($x = 0; $x < $this->width; $x++) {
-                for ($y = 0; $y < $this->height; $y++) {
-                    $sx = $x + (\sin($x * $period_rand1 + $phase_rand5) + \sin($y * $period_rand3 + $phase_rand6)) * $amplitude_rand9 - $this->width / 2 + $center + 1;
-                    $sy = $y + (\sin($x * $period_rand2 + $phase_rand7) + \sin($y * $period_rand4 + $phase_rand8)) * $ampliture_rand10;
+            $width = $this->width;
+            $height = $this->height;
+            $foreground = $this->foreground_color;
+            $background = $this->background_color;
 
-                    if ($sx < 0 || $sy < 0 || $sx >= $this->width - 1 || $sy >= $this->height - 1) {
+            // Preload source brightness into a flat array to avoid per-pixel GD calls.
+            $source = [];
+            for ($source_y = 0; $source_y < $height; $source_y++) {
+                $row_offset = $source_y * $width;
+                for ($source_x = 0; $source_x < $width; $source_x++) {
+                    $source[$row_offset + $source_x] = \imagecolorat($image_with_text_and_noise, $source_x, $source_y) & 0xFF;
+                }
+            }
+
+            // Precompute trigonometric terms by axis: O(width + height) sin() calls instead of O(width * height) * 4.
+            $sin_x1 = [];
+            $sin_x2 = [];
+            $sin_y1 = [];
+            $sin_y2 = [];
+            $center_shift = -$width / 2 + $center + 1;
+            for ($px = 0; $px < $width; $px++) {
+                $sin_x1[$px] = \sin($px * $period_rand1 + $phase_rand5) * $amplitude_rand9 + $center_shift;
+                $sin_x2[$px] = \sin($px * $period_rand2 + $phase_rand7) * $ampliture_rand10;
+            }
+            for ($py = 0; $py < $height; $py++) {
+                $sin_y1[$py] = \sin($py * $period_rand3 + $phase_rand6) * $amplitude_rand9;
+                $sin_y2[$py] = \sin($py * $period_rand4 + $phase_rand8) * $ampliture_rand10;
+            }
+
+            $width_m1 = $width - 1;
+            $height_m1 = $height - 1;
+
+            for ($x = 0; $x < $width; $x++) {
+                $sx_base = $x + $sin_x1[$x];
+                $sy_base = $sin_x2[$x];
+                for ($y = 0; $y < $height; $y++) {
+                    $sx = $sx_base + $sin_y1[$y];
+                    $sy = $y + $sy_base + $sin_y2[$y];
+
+                    if ($sx < 0 || $sy < 0 || $sx >= $width_m1 || $sy >= $height_m1) {
                         continue;
-                    } else {
-                        $color = \imagecolorat($image_with_text_and_noise, (int)$sx, (int)$sy) & 0xFF;
-                        $color_x = \imagecolorat($image_with_text_and_noise, (int)$sx + 1, (int)$sy) & 0xFF;
-                        $color_y = \imagecolorat($image_with_text_and_noise, (int)$sx, (int)$sy + 1) & 0xFF;
-                        $color_xy = \imagecolorat($image_with_text_and_noise, (int)$sx + 1, (int)$sy + 1) & 0xFF;
                     }
+
+                    $ix = (int) $sx;
+                    $iy = (int) $sy;
+                    $idx = $iy * $width + $ix;
+                    $color = $source[$idx];
+                    $color_x = $source[$idx + 1];
+                    $color_y = $source[$idx + $width];
+                    $color_xy = $source[$idx + $width + 1];
 
                     if ($color == 255 && $color_x == 255 && $color_y == 255 && $color_xy == 255) {
                         continue;
-                    } else {
-                        if ($color == 0 && $color_x == 0 && $color_y == 0 && $color_xy == 0) {
-                            $newred = $this->foreground_color[0];
-                            $newgreen = $this->foreground_color[1];
-                            $newblue = $this->foreground_color[2];
-                        } else {
-                            $frsx = $sx - floor($sx);
-                            $frsy = $sy - floor($sy);
-                            $frsx1 = 1 - $frsx;
-                            $frsy1 = 1 - $frsy;
-
-                            $newcolor = (
-                                $color * $frsx1 * $frsy1 +
-                                $color_x * $frsx * $frsy1 +
-                                $color_y * $frsx1 * $frsy +
-                                $color_xy * $frsx * $frsy);
-
-                            if ($newcolor > 255) {
-                                $newcolor = 255;
-                            }
-                            $newcolor = $newcolor / 255;
-                            $newcolor0 = 1 - $newcolor;
-
-                            $newred = $newcolor0 * $this->foreground_color[0] + $newcolor * $this->background_color[0];
-                            $newgreen = $newcolor0 * $this->foreground_color[1] + $newcolor * $this->background_color[1];
-                            $newblue = $newcolor0 * $this->foreground_color[2] + $newcolor * $this->background_color[2];
-                        }
                     }
 
+                    if ($color == 0 && $color_x == 0 && $color_y == 0 && $color_xy == 0) {
+                        $newred = $foreground[0];
+                        $newgreen = $foreground[1];
+                        $newblue = $foreground[2];
+                    } else {
+                        $frsx = $sx - $ix;
+                        $frsy = $sy - $iy;
+                        $frsx1 = 1 - $frsx;
+                        $frsy1 = 1 - $frsy;
+
+                        $newcolor = (
+                            $color * $frsx1 * $frsy1 +
+                            $color_x * $frsx * $frsy1 +
+                            $color_y * $frsx1 * $frsy +
+                            $color_xy * $frsx * $frsy);
+
+                        if ($newcolor > 255) {
+                            $newcolor = 255;
+                        }
+                        $newcolor = $newcolor / 255;
+                        $newcolor0 = 1 - $newcolor;
+
+                        $newred = $newcolor0 * $foreground[0] + $newcolor * $background[0];
+                        $newgreen = $newcolor0 * $foreground[1] + $newcolor * $background[1];
+                        $newblue = $newcolor0 * $foreground[2] + $newcolor * $background[2];
+                    }
+
+                    // Truecolor image: colors are packed 0xRRGGBB integers, no imagecolorallocate() needed.
                     \imagesetpixel(
                         $image,
-                        (int)$x, (int)$y,
-                        \imagecolorallocate($image, (int)$newred, (int)$newgreen, (int)$newblue)
+                        $x, $y,
+                        (((int) $newred) << 16) | (((int) $newgreen) << 8) | ((int) $newblue)
                     );
                 }
             }
@@ -519,54 +563,60 @@ class KCaptcha implements KCaptchaInterface
     }
 
     /**
-     * Загружает шрифты
+     * Загружает один случайно выбранный шрифт (капча всё равно использует только один)
      *
      * @return void
      */
-    private function loadFonts(): void
+    private function loadRandomFont(): void
     {
         $available_font_files = \glob(__DIR__ . '/' . $this->fontsdir . '/*.png');
+        $font_file = $available_font_files[\mt_rand(0, \count($available_font_files) - 1)];
 
-        foreach ($available_font_files as $index => $font_file) {
+        if (isset(self::$font_cache[$font_file])) {
+            $this->fonts[0] = self::$font_cache[$font_file];
+            $this->fonts_count = 1;
+            return;
+        }
 
-            $font = \imagecreatefrompng($font_file);
-            \imagealphablending($font, true);
+        $font = \imagecreatefrompng($font_file);
+        \imagealphablending($font, true);
 
-            $fontfile_width = \imagesx($font);
-            $fontfile_height = \imagesy($font) - 1;
+        $fontfile_width = \imagesx($font);
+        $fontfile_height = \imagesy($font) - 1;
 
-            $font_metrics = [];
-            $symbol = 0;
-            $reading_symbol = false;
+        $font_metrics = [];
+        $symbol = 0;
+        $reading_symbol = false;
 
-            $alphabet_length = \strlen($this->alphabet);
+        $alphabet_length = \strlen($this->alphabet);
 
-            for ($i = 0; $i < $fontfile_width && $symbol < $alphabet_length; $i++) {
-                $transparent = (\imagecolorat($font, $i, 0) >> 24) == 127;
+        for ($i = 0; $i < $fontfile_width && $symbol < $alphabet_length; $i++) {
+            $transparent = (\imagecolorat($font, $i, 0) >> 24) == 127;
 
-                if (!$reading_symbol && !$transparent) {
-                    $font_metrics[$this->alphabet[$symbol]] = array('start' => $i);
-                    $reading_symbol = true;
-                    continue;
-                }
-
-                if ($reading_symbol && $transparent) {
-                    $font_metrics[$this->alphabet[$symbol]]['end'] = $i;
-                    $reading_symbol = false;
-                    $symbol++;
-                    continue;
-                }
+            if (!$reading_symbol && !$transparent) {
+                $font_metrics[$this->alphabet[$symbol]] = array('start' => $i);
+                $reading_symbol = true;
+                continue;
             }
 
-            $this->fonts[ $index ] = [
-                'resource'      =>  $font,
-                'width'         =>  $fontfile_width,
-                'height'        =>  $fontfile_height,
-                'metrics'       =>  $font_metrics
-            ];
-
-            $this->fonts_count++;
+            if ($reading_symbol && $transparent) {
+                $font_metrics[$this->alphabet[$symbol]]['end'] = $i;
+                $reading_symbol = false;
+                $symbol++;
+                continue;
+            }
         }
+
+        $loaded_font = [
+            'resource'      =>  $font,
+            'width'         =>  $fontfile_width,
+            'height'        =>  $fontfile_height,
+            'metrics'       =>  $font_metrics
+        ];
+
+        self::$font_cache[$font_file] = $loaded_font;
+        $this->fonts[0] = $loaded_font;
+        $this->fonts_count = 1;
     }
 }
 
