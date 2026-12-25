@@ -7,8 +7,10 @@ require __DIR__ . '/../vendor/autoload.php';
 session_start();
 
 $captcha = new \AJUR\Template\KCaptcha();
-$captcha->display();
 
-if ($_REQUEST[session_name()]) {
+$sessionName = session_name();
+if (isset($_REQUEST[$sessionName])) {
     $_SESSION['captcha_keystring'] = $captcha->getKeyString();
 }
+
+$captcha->display();

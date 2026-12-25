@@ -12,4 +12,5 @@ phpunit.xml.dist    export-ignore
 test*.*             export-ignore
 vendor              export-ignore
 example             export-ignore
+font_preparer.php   export-ignore
 

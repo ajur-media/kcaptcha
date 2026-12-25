@@ -9,7 +9,10 @@ session_start();
     </form>
 <?php
 if (count($_POST) > 0) {
-    if (isset($_SESSION['captcha_keystring']) && $_SESSION['captcha_keystring'] === $_POST['keystring']) {
+    $expected = $_SESSION['captcha_keystring'] ?? '';
+    $actual = (string) ($_POST['keystring'] ?? '');
+
+    if ($expected !== '' && hash_equals((string) $expected, $actual)) {
         echo "Correct";
     } else {
         echo "Wrong";

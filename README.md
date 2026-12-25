@@ -1,30 +1,21 @@
-# Опции конфигурации
+# AJUR.KCaptcha
 
-- length - количество символов в капче
-- width - ширина картинки в пикселях (160)
-- height - высота картинки в пикселях (80)
-- fluctuation_amplitude - амплитуда вертикальной флуктуации символов, в пикс. (8)
-- use_distortion - использовать дисторшен (true)
-- white_noise_density - плотность белого шума, 0 - выключено (1/6)
-- black_noise_density - плотность черного шума, 0 - выключено (1/30)
-- no_spaces - повысить силу капчи, убрав пробелы между символы, при этом капча генерится дольше (в пределах 1 мс) (true)
-- foreground_color - цвета изображения капчи: текст
-- background_color - цвета изображения капчи: фон
-- jpeg_quality - качество сохраняемого изображения JPEG (90)
+Генератор капчи (изображение + код). Поддерживаются форматы JPEG, PNG, GIF и WebP.
 
-Другие опции:
+Требования: PHP 8.2+ и расширение GD (`ext-gd`).
 
-- show_credits - показать строчку копирайтов (false)
-- credits - текст на строчке копирайтов (по умолчанию - `$_SERVER['HTTP_HOST']`)
+## Установка
 
-Легаси опции, которые не реализованы:
+```bash
+composer require ajur-media/kcaptcha
+```
 
-- codeSet - (не используется), видимо, должно влиять на `allowed_symbols`
+## Использование
 
 ```php
 use AJUR\Template\KCaptcha;
 
-require_once __DIR__ . '/vendor/autoload.php';
+session_start();
 
 $captcha = new KCaptcha([
     'width' => 120,
@@ -32,11 +23,51 @@ $captcha = new KCaptcha([
     'fluctuation_amplitude' => 4,
     'no_spaces' => false,
     'show_credits' => false,
-    'length' => mt_rand(4, 6),
-    'use_distortion'    => true,
+    'length' => random_int(4, 6),
+    'use_distortion' => true,
     'white_noise_density' => 1 / 8,
     'black_noise_density' => 1 / 30,
 ]);
 
-$captcha->display('gif', 'test.gif');
+$_SESSION['captcha_keystring'] = $captcha->getKeyString();
+$captcha->display();            // отправляет заголовки и изображение в браузер
+// $captcha->display('png', '/tmp/captcha.png'); // или сохранить в файл
 ```
+
+Интерфейс:
+
+- `getKeyString(): string` — сгенерированный код;
+- `display($type = null, $file = null): void` — выводит изображение в ответ или пишет в файл;
+- `getImageResource()` — ресурс `GdImage` готового изображения.
+
+Тип вывода задаётся вторым вариантом: `'jpeg'`, `'png'`, `'gif'`, `'webp'` или конфигом `imageType`. По умолчанию — JPEG.
+
+## Опции конфигурации
+
+- `length` — количество символов капчи (1–12, по умолчанию случайно 5–7; ограничивается шириной изображения)
+- `width` — ширина картинки в пикселях (160, допустимо 60–2000)
+- `height` — высота картинки в пикселях (80, допустимо 30–1000)
+- `fluctuation_amplitude` — амплитуда вертикальной флуктуации символов, в пикс. (8)
+- `use_distortion` — использовать дисторшен (true)
+- `white_noise_density` — плотность белого шума, 0 — выключено (1/6)
+- `black_noise_density` — плотность черного шума, 0 — выключено (1/30)
+- `no_spaces` — повысить силу капчи, убрав пробелы между символами (true)
+- `foreground_color` — цвет текста, массив RGB `[r, g, b]`
+- `background_color` — цвет фона, массив RGB `[r, g, b]`
+- `jpeg_quality` — качество JPEG, 1–100 (90)
+- `png_quality` — сжатие PNG, -1–9 (-1)
+- `imageType` — формат по умолчанию: `jpeg`, `png`, `gif`, `webp`
+- `show_credits` — показать строчку копирайтов (false)
+- `credits` — текст на строчке копирайтов (по умолчанию `$_SERVER['HTTP_HOST']`)
+
+## Тесты
+
+```bash
+make test
+# или
+php tests/run.php
+```
+
+## Лицензия
+
+MIT, см. `LICENSE`.
